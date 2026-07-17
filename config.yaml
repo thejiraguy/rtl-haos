@@ -22,6 +22,9 @@ options:
   bridge_name: "rtl-haos-bridge"
   rtl_expire_after: 600
   rtl_throttle_interval: 30
+  # Trailing window (minutes) for deriving rain rate from a cumulative rain total
+  # (e.g. Acurite 5n1). Larger = smoother/laggier, smaller = more responsive/noisier.
+  rain_rate_window_min: 10
   debug_raw_json: false
   rtl_show_timestamps: false
   verbose_transmissions: false  # Log every single MQTT publish
@@ -90,6 +93,7 @@ schema:
   bridge_name: str
   rtl_expire_after: int
   rtl_throttle_interval: int
+  rain_rate_window_min: int?
   debug_raw_json: bool
   rtl_show_timestamps: bool
   verbose_transmissions: bool

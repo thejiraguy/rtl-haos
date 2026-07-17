@@ -13,6 +13,8 @@ import math
 import socket
 import os
 import json
+import threading
+import time
 import config
 
 # Global cache
@@ -61,6 +63,107 @@ def calculate_dew_point(temp_c, humidity):
         return round(dp_c * 1.8 + 32, 1) # Return Fahrenheit
     except Exception:
         return None
+
+
+class RainRateTracker:
+    """Derive a precipitation-intensity (rain rate) from a cumulative rain total.
+
+    Many rain gauges (e.g. the Acurite 5n1) transmit only a running *total*
+    accumulation and never a rate. The rate is conceptually ``Δtotal / Δt``,
+    but the gauge is a tipping bucket: the total only advances in discrete
+    ~0.01 in (0.254 mm) steps, one per bucket tip. Dividing a single tip by the
+    ~18 s transmit interval yields absurd spikes (0.01 in / 18 s ≈ 2 in/h), so
+    the rate is only meaningful when measured over a longer trailing window.
+
+    This tracker keeps a sliding window of ``(timestamp, total)`` samples per
+    device+field and reports the rainfall accumulated across that window,
+    expressed per hour. It is unit-agnostic: feed it inches and you get in/h,
+    feed it millimetres and you get mm/h.
+
+    Notes / edge cases handled:
+      - Counter resets (battery change) and rollovers: a drop in the total
+        clears history and re-seeds, rather than reporting a huge negative rate.
+      - Cold start: no rate is emitted until the window has filled, avoiding a
+        bogus first value derived from too little history.
+      - Thread safety: multiple radio threads may report concurrently.
+    """
+
+    # Reset detection tolerance (source units). Small negative jitter from a
+    # decoder is ignored; a real drop below this is treated as a counter reset.
+    _RESET_TOLERANCE = 0.001
+
+    def __init__(self, window_seconds=None):
+        # Explicit override (mainly for tests); otherwise read from config live.
+        self._window_override = window_seconds
+        self._samples = {}  # key -> list[(timestamp, total)]
+        self._lock = threading.Lock()
+
+    def _window_seconds(self):
+        if self._window_override is not None:
+            return max(1, int(self._window_override))
+        minutes = getattr(config, "RAIN_RATE_WINDOW_MIN", 10)
+        try:
+            minutes = int(minutes)
+        except (TypeError, ValueError):
+            minutes = 10
+        if minutes < 1:
+            minutes = 1
+        return minutes * 60
+
+    def update(self, device_id, field, total, now=None):
+        """Add a cumulative reading and return the current rate, or None.
+
+        Returns None when there isn't yet enough history to compute a stable
+        rate (cold start, or immediately after a detected reset). Otherwise
+        returns the rainfall over the trailing window expressed per hour, in the
+        same unit as ``total`` (rounded).
+        """
+        if not isinstance(total, (int, float)) or isinstance(total, bool):
+            return None
+        if now is None:
+            now = time.time()
+
+        total = float(total)
+        window = self._window_seconds()
+        key = (device_id, field)
+
+        with self._lock:
+            samples = self._samples.get(key)
+
+            # First sample for this device/field: seed and wait for more.
+            if not samples:
+                self._samples[key] = [(now, total)]
+                return None
+
+            # Counter reset / rollover: total went backwards. Re-seed history.
+            if total < samples[-1][1] - self._RESET_TOLERANCE:
+                self._samples[key] = [(now, total)]
+                return None
+
+            samples.append((now, total))
+
+            # Prune, but retain a single "anchor" sample at or before the window
+            # start so the delta spans the full window. Drop the oldest sample
+            # only while the next one is still old enough to serve as the anchor.
+            cutoff = now - window
+            while len(samples) >= 2 and samples[1][0] <= cutoff:
+                samples.pop(0)
+
+            oldest_ts, oldest_total = samples[0]
+
+            # Not enough history yet: the window hasn't filled.
+            if oldest_ts > cutoff:
+                return None
+
+            span_seconds = now - oldest_ts
+            if span_seconds <= 0:
+                return None
+
+            rate = (total - oldest_total) / (span_seconds / 3600.0)
+            if rate < 0:
+                rate = 0.0
+            return round(rate, 3)
+
 
 def validate_radio_config(radio_conf):
     """Analyze a radio configuration dictionary for common user errors.

@@ -1,5 +1,13 @@
 # Changelog
 
+## Unreleased
+
+### Derived rain rate (precipitation_intensity)
+- **NEW:** Automatically derive a rain-rate entity for gauges that report only a cumulative rain total (e.g. Acurite 5n1). The rate is the rainfall accumulated over a trailing window (default 10 min), expressed per hour. Handled at ingest, before averaging, so tipping-bucket quantization and counter resets don't produce spikes.
+  - Unit follows the source field: `rain_in` → `rain_rate_in_h` (in/h), `rain_mm` → `rain_rate_mm_h` (mm/h).
+  - New option `rain_rate_window_min` (env `RAIN_RATE_WINDOW_MIN`, default `10`) tunes responsiveness vs. smoothing.
+- **FIX:** MQTT discovery now assigns `state_class: measurement` to `precipitation_intensity` sensors so HA long-term statistics/graphs work for rain rate.
+
 ## v1.2.0-rc.2 (Release Candidate 2)
 
 ### HA add-on config + rtl_tcp quality-of-life

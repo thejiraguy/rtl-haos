@@ -217,6 +217,16 @@ class Settings(BaseSettings):
     debug_raw_json: bool = Field(default=False)
     rtl_throttle_interval: int = Field(default=30)
 
+    # --- Derived rain rate (precipitation_intensity) ---
+    # Gauges like the Acurite 5n1 report only a cumulative rain total, not a
+    # rate. We derive a rain-rate entity as the rainfall accumulated over this
+    # trailing window, expressed per hour. Larger = smoother but laggier;
+    # smaller = more responsive but noisier (a single 0.01 in tip weighs more).
+    rain_rate_window_min: int = Field(
+        default=10,
+        description="Trailing window (minutes) used to derive rain rate from a cumulative total.",
+    )
+
     # --- Battery alert behavior (battery_ok -> Battery Low binary_sensor) ---
     # 0 disables latching and clears low immediately on the next OK.
     battery_ok_clear_after: int = Field(
@@ -298,6 +308,7 @@ ID_SUFFIX = settings.id_suffix
 
 DEBUG_RAW_JSON = settings.debug_raw_json
 RTL_THROTTLE_INTERVAL = settings.rtl_throttle_interval
+RAIN_RATE_WINDOW_MIN = settings.rain_rate_window_min
 RTL_SHOW_TIMESTAMPS = settings.rtl_show_timestamps
 
 VERBOSE_TRANSMISSIONS = settings.verbose_transmissions

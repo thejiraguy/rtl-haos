@@ -39,6 +39,7 @@ See rtl_433 documentation for supported devices: https://github.com/merbanan/rtl
   - **Filtering:** Built-in Whitelist and Blacklist support to ignore your neighbor's tire pressure sensors.
 - **Advanced Data:**
   - **Dew Point:** Automatically calculated from Temp + Humidity sensors.
+  - **Rain Rate:** Automatically derived (`precipitation_intensity`) for gauges that only report a cumulative total, such as the Acurite 5n1. Computed as the rainfall accumulated over a trailing window (default 10 min, set via `rain_rate_window_min`), expressed per hour. The unit follows the source: `rain_in` → `in/h`, `rain_mm` → `mm/h`.
   - **Multi-Radio Support:** Run multiple dongles on different frequencies simultaneously.
   
 - **Advanced rtl_433 passthrough:** Optionally pass arbitrary `rtl_433` flags and/or a full `rtl_433` config file (`-c`) globally or per radio (gain/AGC/ppm/tuner settings/decoder selection).

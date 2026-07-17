@@ -17,11 +17,21 @@ from datetime import datetime
 from typing import Optional
 
 import config
-from utils import clean_mac, calculate_dew_point
+from utils import clean_mac, calculate_dew_point, RainRateTracker
 from sdr_health import get_health_monitor
 
 # --- Process Tracking ---
 ACTIVE_PROCESSES = []
+
+# --- Derived rain rate ---
+# Cumulative rain total -> precipitation_intensity (rain rate). Shared across
+# radio threads; RainRateTracker is internally locked. Map each source total
+# field to the rate field that matches its unit (in -> in/h, mm -> mm/h).
+_RAIN_TRACKER = RainRateTracker()
+RAIN_TOTAL_TO_RATE_FIELD = {
+    "rain_in": "rain_rate_in_h",
+    "rain_mm": "rain_rate_mm_h",
+}
 
 
 def _format_cmd(cmd: list[str]) -> str:
@@ -914,6 +924,20 @@ def rtl_loop(radio_config: dict, mqtt_handler, data_processor, sys_id: str, sys_
                             data_processor.dispatch_reading(
                                 clean_id, "dew_point", dp_f, dev_name, model, radio_name=radio_name, radio_freq=freq_display
                             )
+
+                    # Derived rain rate (precipitation_intensity).
+                    # Acurite 5n1 & friends report a cumulative rain total but no
+                    # rate; derive it as rainfall over a trailing window. Unit
+                    # follows the source field (rain_in -> in/h, rain_mm -> mm/h).
+                    for total_field, rate_field in RAIN_TOTAL_TO_RATE_FIELD.items():
+                        total_val = data.get(total_field)
+                        if isinstance(total_val, (int, float)) and not isinstance(total_val, bool):
+                            rate = _RAIN_TRACKER.update(clean_id, total_field, total_val)
+                            if rate is not None:
+                                data_processor.dispatch_reading(
+                                    clean_id, rate_field, rate, dev_name, model,
+                                    radio_name=radio_name, radio_freq=freq_display,
+                                )
 
                     # Flatten + dispatch
                     # Flatten + dispatch
